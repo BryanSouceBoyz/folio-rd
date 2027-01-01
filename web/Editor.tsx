@@ -7,6 +7,7 @@ import {
   Clock3,
   FileText,
   ListPlus,
+  Calculator,
   Plus,
   Printer,
   RefreshCw,
@@ -28,6 +29,7 @@ import {
 export const stamp = (iso: string) =>
   new Date(iso).toLocaleString("es-DO", {
     timeZone: "America/Santo_Domingo",
+    year: "numeric",
     day: "2-digit",
     month: "short",
     hour: "numeric",
@@ -49,7 +51,9 @@ export function Select({
   onChange,
   children,
   label,
+  disabled,
 }: {
+  disabled?: boolean;
   value: string;
   onChange: (v: string) => void;
   children: ReactNode;
@@ -57,7 +61,12 @@ export function Select({
 }) {
   return (
     <div className="select">
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select
+        disabled={disabled}
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
         {children}
       </select>
       <ChevronDown size={18} />
@@ -112,6 +121,7 @@ function Numeric({
 }
 export function Totals({ draft }: { draft: Draft }) {
   const amounts = calculate(draft);
+  const net = amounts.gross - amounts.discount;
   return (
     <div className="totals">
       {amounts.discount > 0 && (
@@ -138,6 +148,48 @@ export function Totals({ draft }: { draft: Draft }) {
         <span>Total</span>
         <b>{money(amounts.total)}</b>
       </div>
+      <details className="math">
+        <summary>
+          <Calculator size={16} />
+          Cómo se calculó
+          <ChevronDown size={16} />
+        </summary>
+        <div>
+          <p>Importe de los productos o servicios</p>
+          {draft.lines.map((line, i) => (
+            <p key={i}>
+              {line.quantity} × {money(line.unitCents)} ={" "}
+              <strong>{money(line.quantity * line.unitCents)}</strong>
+            </p>
+          ))}
+          {amounts.discount > 0 && (
+            <p>
+              Después del descuento de {draft.discountBp / 100} %<br />
+              {money(amounts.gross)} − {money(amounts.discount)} = <strong>{money(net)}</strong>
+            </p>
+          )}
+          {draft.tax === "included" ? (
+            <>
+              <p>El precio ya incluye el ITBIS. Para separar la base dividimos entre 1.18.</p>
+              <p>
+                {money(net)} ÷ 1.18 = <strong>{money(amounts.subtotal)}</strong>
+              </p>
+              <p>
+                ITBIS = {money(net)} − {money(amounts.subtotal)} ={" "}
+                <strong>{money(amounts.itbis)}</strong>
+              </p>
+            </>
+          ) : (
+            <p>
+              ITBIS = {money(net)} × 18 % = <strong>{money(amounts.itbis)}</strong>
+            </p>
+          )}
+          <p>
+            Total = {money(amounts.subtotal)} + {money(amounts.itbis)} ={" "}
+            <strong>{money(amounts.total)}</strong>
+          </p>
+        </div>
+      </details>
     </div>
   );
 }
@@ -170,8 +222,8 @@ export function Editor({
   }
   if (
     correction &&
-    draft.lines.map((l) => l.description).join() ===
-      correction.draft.lines.map((l) => l.description).join()
+    JSON.stringify(draft.lines.map((l) => l.description.trim())) ===
+      JSON.stringify(correction.draft.lines.map((l) => l.description))
   )
     issue = "Cambia la descripción del servicio para reenviar.";
   return (
@@ -316,10 +368,7 @@ export function Editor({
   );
 }
 export function Result({
-  inv,
-  busy,
-  retry,
-  reset,
+  inv, busy, retry, reset,
 }: {
   inv: Invoice;
   busy: boolean;
@@ -362,17 +411,6 @@ export function Result({
           {inv.attempts.at(-1)?.note || "Pendiente de envío."}
         </div>
       )}
-      <div className="attempts">
-        <strong>Historial de envío</strong>
-        {inv.attempts.map((a, i) => (
-          <div className="pair" key={i}>
-            <span>
-              Intento {i + 1} · {a.state}
-            </span>
-            <span>{stamp(a.at)}</span>
-          </div>
-        ))}
-      </div>
       <div className="buttonRow">
         {inv.state !== "Aceptada" && (
           <button className="primary" disabled={busy} onClick={retry}>
@@ -380,8 +418,8 @@ export function Result({
             {busy ? "Reintentando…" : "Reintentar envío"}
           </button>
         )}
-        {inv.state === "Aceptada" && (
-          <button className="primary" onClick={reset}>
+        {inv.code && (
+          <button className="primary mobileReset" onClick={reset}>
             <Plus size={18} />
             Nueva factura
           </button>
@@ -389,11 +427,11 @@ export function Result({
         {inv.code && (
           <button className="outline" onClick={() => window.print()}>
             <Printer size={18} />
-            Imprimir
+            Imprimir o guardar PDF
           </button>
         )}
       </div>
-      <small className="disclaimer">Simulación sin validez fiscal.</small>
+      <small className="disclaimer">Folio · Comprobante de prueba sin validez fiscal.</small>
     </div>
   );
 }
