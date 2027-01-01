@@ -3,27 +3,20 @@ import { createRoot } from "react-dom/client";
 import {
   AlertTriangle,
   CircleCheck,
-  CopyPlus,
+  FlaskConical,
   FilePlus2,
   History,
   Info,
-  MessageSquareText,
   Plus,
   ReceiptText,
-  Sparkles,
   X,
 } from "lucide-react";
 import { Home, Brand } from "./Home.tsx";
-import { Editor, Result, Select, Status, stamp } from "./Editor.tsx";
+import { Editor, Result, Status, stamp } from "./Editor.tsx";
+import { Order, Blank } from "./Order.tsx";
+import { HistoryView } from "./History.tsx";
 import { call } from "./http.ts";
-import {
-  money,
-  serial,
-  type Draft,
-  type Invoice,
-  type Mode,
-  type Extraction,
-} from "../server/domain.ts";
+import { serial, type Draft, type Invoice, type Mode, type Extraction } from "../server/domain.ts";
 import "./style.css";
 
 function route() {
@@ -42,22 +35,25 @@ function App() {
   const [error, fail] = useState("");
   const [info, tell] = useState("");
   const [busy, wait] = useState(false);
-  const [loading, load] = useState(false);
+  const [loading, load] = useState(true);
   const panel = useRef<HTMLDivElement>(null);
   const lock = useRef(false);
   useEffect(() => {
     const handler = () => {
       setView(route());
+      if (route() === "history") load(true);
       fail("");
+      tell("");
       if (!["#dudas", "#como"].includes(location.hash)) window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", handler);
     return () => window.removeEventListener("hashchange", handler);
   }, []);
   useEffect(() => {
-    if (view !== "history") return;
+    if (view !== "history" || busy) return;
     let active = true;
     load(true);
+    list([]);
     call("invoices")
       .then((x) => {
         if (active) list(x.invoices);
@@ -89,7 +85,7 @@ function App() {
   function reveal() {
     requestAnimationFrame(() => {
       if (window.innerWidth < 881 || Number(panel.current?.getBoundingClientRect().top) < 0)
-        panel.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+        panel.current?.scrollIntoView({ block: "start", behavior: "auto" });
     });
   }
   async function run(task: () => Promise<void>) {
@@ -102,15 +98,15 @@ function App() {
       await task();
     } catch (e) {
       fail((e as Error).message);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior: "auto" });
     } finally {
       lock.current = false;
       wait(false);
     }
   }
-  function prepare() {
+  function prepare(order = text) {
     run(async () => {
-      const res: Extraction = await call("extract", { text });
+      const res: Extraction = await call("extract", { text: order });
       analyze(res);
       edit(res.draft);
       setId(crypto.randomUUID());
@@ -148,7 +144,15 @@ function App() {
     fail("");
     tell("");
   }
-  if (view === "home") return <Home start={(order) => reset(order)} />;
+  if (view === "home")
+    return (
+      <Home
+        start={(order) => {
+          reset(order);
+          if (order) prepare(order);
+        }}
+      />
+    );
   return (
     <div className="workspace">
       <div className="appBar">
@@ -164,24 +168,26 @@ function App() {
               Historial
             </a>
           </nav>
-          <span className="demo">Modo demo</span>
+          <span className="demo">
+            <FlaskConical size={16} /> Entorno de prueba
+          </span>
         </header>
       </div>
       <section className="shell editor">
-        <div className="editorhead">
+        <div className={view === "new" && invoice?.code ? "editorhead hasResult" : "editorhead"}>
           <div>
             <h1>
               {view === "history" ? "Historial" : invoice ? "Detalle de factura" : "Nueva factura"}
             </h1>
             <p>
               {view === "history"
-                ? "Últimas 100 facturas de esta sesión."
+                ? "Consulta hasta 100 facturas recientes de este navegador."
                 : invoice
                   ? "Consulta el resultado del envío simulado."
-                  : "Prepara un borrador y revísalo antes de enviar."}
+                  : "Prepara el borrador y revisa los importes antes de enviar."}
             </p>
           </div>
-          {(view === "history" || invoice || analysis) && (
+          {(view === "history" || invoice || analysis || text) && (
             <button className="outline" disabled={busy} onClick={() => reset()}>
               {view === "history" || invoice ? (
                 <>
@@ -210,95 +216,34 @@ function App() {
           </div>
         )}
         {view === "history" ? (
-          <div className="panel history">
-            {loading ? (
-              <p>Cargando facturas…</p>
-            ) : !history.length ? (
-              <div className="blank">
-                <div className="emptyIcon">
-                  <History />
-                </div>
-                <h2>Aún no hay facturas</h2>
-                <p>Aquí verás los envíos que confirmes.</p>
-                <button className="primary" onClick={() => reset()}>
-                  <Plus size={18} />
-                  Crear factura
-                </button>
-              </div>
-            ) : (
-              history.map((inv) => (
-                <button
-                  className="historyline"
-                  key={inv.id}
-                  disabled={busy}
-                  onClick={() => {
-                    setText("");
-                    show(inv);
-                    location.hash = "nueva";
-                  }}
-                >
-                  <b>#{serial(inv.number)}</b>
-                  <span>
-                    <strong>{inv.draft.customer}</strong>
-                    <small>
-                      {stamp(inv.created)} ·{" "}
-                      {inv.attempts.length === 1 ? "1 intento" : inv.attempts.length + " intentos"}
-                    </small>
-                  </span>
-                  <Status state={inv.state} />
-                  <strong>{money(inv.amounts.total)}</strong>
-                </button>
-              ))
-            )}
-          </div>
+          !error && (
+            <HistoryView
+              invoices={history}
+              loading={loading || busy}
+              create={() => reset()}
+              open={(inv) => {
+                setText("");
+                show(inv);
+                location.hash = "nueva";
+              }}
+            />
+          )
         ) : (
           <div className="columns">
             <div className="inputcol">
               {!invoice ? (
-                <div className="panel">
-                  <h2>
-                    <MessageSquareText />
-                    Pedido del cliente
-                  </h2>
-                  <textarea
-                    value={text}
-                    maxLength={1500}
-                    aria-label="Pedido del cliente"
-                    placeholder="Ej. Factúrale a Ana 2 lámparas a RD$850 cada una, más ITBIS."
-                    disabled={busy}
-                    onChange={(e) => updateMessage(e.target.value)}
-                  />
-                  <div className="pair example">
-                    <button
-                      className="link"
-                      disabled={busy}
-                      onClick={() =>
-                        updateMessage(
-                          "Factúrale a Muebles Sol 2 sillas a RD$1,500 cada una y 1 mesa a RD$4,000, más ITBIS.",
-                        )
-                      }
-                    >
-                      <CopyPlus size={16} />
-                      Usar ejemplo
-                    </button>
-                    <small>{text.length}/1500</small>
-                  </div>
-                  <button
-                    disabled={!text.trim() || busy}
-                    className="primary wide"
-                    onClick={prepare}
-                  >
-                    <Sparkles size={18} />
-                    {busy && !draft
-                      ? "Preparando…"
-                      : draft
-                        ? "Volver a interpretar"
-                        : "Preparar borrador"}
-                  </button>
-                  <p className="caption">
-                    Usa datos ficticios. La extracción es local por defecto.
-                  </p>
-                </div>
+                <Order
+                  text={text}
+                  mode={mode}
+                  busy={busy}
+                  ready={!!draft}
+                  change={updateMessage}
+                  simulate={(m) => {
+                    setMode(m);
+                    warn(null);
+                  }}
+                  prepare={() => prepare()}
+                />
               ) : (
                 <div className="panel">
                   <h2>
@@ -317,61 +262,49 @@ function App() {
                       Estado <Status state={invoice.state} />
                     </span>
                   </div>
+                  <div className="activity">
+                    <h3>Historial de envío</h3>
+                    {invoice.attempts.map((attempt, i) => (
+                      <div key={i}>
+                        <strong>
+                          Intento {i + 1} · {attempt.state}
+                        </strong>
+                        <small>{stamp(attempt.at)}</small>
+                        <p>{attempt.note}</p>
+                      </div>
+                    ))}
+                  </div>
                   <a href="#historial" className="link">
                     <History size={17} />
                     Consultar historial
                   </a>
                 </div>
               )}
-              {!invoice && (
-                <div className="panel simulator">
-                  <h2>Servicio simulado</h2>
-                  <label>
-                    Respuesta al enviar
-                    <Select
-                      label="Respuesta al enviar"
-                      value={mode}
-                      onChange={(m) => {
-                        if (!busy) {
-                          setMode(m as Mode);
-                          warn(null);
-                        }
-                      }}
-                    >
-                      <option value="accept">Aceptada</option>
-                      <option value="timeout">Sin respuesta al primer intento</option>
-                      <option value="reject">Rechazo por falta de descripción</option>
-                    </Select>
-                  </label>
-                  <p className="helper">
-                    <Info size={16} />
-                    {mode === "timeout"
-                      ? "Podrás reintentar sin generar otro número."
-                      : mode === "reject"
-                        ? "El servicio pedirá una descripción más precisa."
-                        : "El servicio devolverá un código de confirmación."}
-                  </p>
-                </div>
-              )}
             </div>
             <div ref={panel} className="papercol" aria-live="polite">
-              {analysis && (
-                <div className="source">
-                  {analysis.source === "ia"
-                    ? "Borrador generado con IA"
-                    : analysis.source === "local"
-                      ? "Extracción local · IA simulada"
-                      : "Pedido bloqueado · No se envió"}
+              {analysis && !draft && (
+                <div className="notice rose" role="alert">
+                  <Info />
+                  {analysis.notices.join(" ")}
                 </div>
               )}
-              {analysis && analysis.notices.length > 0 && (
-                <div className={"notice " + (!analysis.draft ? "rose" : "")}>
-                  <Info />
-                  <div>
-                    {analysis.notices.map((t) => (
-                      <div key={t}>{t}</div>
-                    ))}
-                  </div>
+              {analysis && draft && (
+                <div className="origin">
+                  <span>
+                    {analysis.source === "ia"
+                      ? "Propuesta de IA verificada"
+                      : "Extracción local · IA simulada"}
+                  </span>
+                  {analysis.notices.length > 0 && (
+                    <details open={draft === analysis.draft}>
+                      <summary>Observaciones del pedido original</summary>
+                      <div>
+                        {analysis.notices.map((n) => (
+                          <p key={n}>{n}</p>
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 </div>
               )}
               {draft ? (
@@ -397,22 +330,13 @@ function App() {
               ) : invoice ? (
                 <Result inv={invoice} retry={retry} busy={busy} reset={() => reset()} />
               ) : (
-                <div className="panel blank">
-                  <div className="emptyIcon">
-                    <ReceiptText size={42} />
-                  </div>
-                  <h2>{analysis ? "Escribe un pedido válido" : "Aquí aparecerá tu borrador"}</h2>
-                  <p>
-                    Verás el cliente, los productos y el ITBIS. Puedes corregir los datos antes de
-                    confirmar.
-                  </p>
-                </div>
+                <Blank blocked={!!analysis} />
               )}
             </div>
           </div>
         )}
         <div className="editorfoot">
-          Folio · Facturación de prueba en RD$ · Sin conexión a la DGII
+          Folio · Pesos dominicanos (RD$) · Simulación sin validez fiscal
         </div>
       </section>
     </div>
