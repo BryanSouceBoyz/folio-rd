@@ -1,0 +1,33 @@
+name: Verificar Folio
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Comprobar tipos y compilar
+        run: npm run build
+      - name: Ejecutar pruebas con bases aisladas
+        run: npm test
+      - name: Procesar los ocho pedidos en orden
+        run: npm run casos
+      - name: Probar la versión compilada con SQLite
+        run: node scripts/smoke.mjs
