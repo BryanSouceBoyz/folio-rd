@@ -1,29 +1,33 @@
-# Folio
+# Folio · Facturación en RD$
 
-[Abrir la demo de Folio](https://folio-rd-bf27.supplesmile32.chatgpt.site)
+[**Abrir la aplicación**](https://folio-rd-bf27.supplesmile32.chatgpt.site) · [Ejecutar en local](#ejecutar-en-local) · [Comprobar los ocho casos](#comprobar-los-ocho-casos) · [Uso de IA](#uso-de-ia) · [Verificaciones en GitHub](https://github.com/BryanSouceBoyz/folio-rd/actions/workflows/verificar.yml)
 
-Convierte un mensaje de pedido en una factura de prueba en pesos dominicanos. Permite revisar el borrador, enviar a un servicio simulado, corregir rechazos y reintentar sin duplicar la venta. Usa solo datos ficticios. Los comprobantes de la demo no tienen validez fiscal.
+Folio convierte el mensaje de un cliente en una factura editable en pesos dominicanos. La persona revisa los conceptos y confirma el envío. El servidor calcula el ITBIS, asigna el número y guarda cada intento.
 
-## Cómo ejecutarlo
+**Entorno de prueba.** Usa datos ficticios. La aplicación publicada interpreta pedidos con reglas locales y simula el servicio de envío. Los comprobantes carecen de validez fiscal y no se transmiten a la DGII.
 
-Requiere Node.js 24 con npm. Desde la carpeta que contiene `package.json`, ejecuta lo siguiente.
+## Probar en el navegador
+
+1. En la portada, selecciona **ITBIS incluido** y pulsa **Probar ejemplo**. Se abrirá el borrador de Ferretería Luna sin emitir una factura.
+2. Despliega **Cómo se calculó**. Los RD$5,900.00 se dividen entre 1.18 para obtener una base de RD$5,000.00. Los RD$900.00 restantes corresponden al ITBIS.
+3. Revisa las líneas y pulsa **Confirmar y enviar**. La factura aceptada aparece con un código de confirmación. **Imprimir o guardar PDF** abre el diálogo de impresión del navegador.
+4. Pulsa **Nueva factura**. En **Ejemplos** puedes cargar un pedido incompleto, un rechazo o un envío sin respuesta. El selector carga únicamente el texto y la respuesta del simulador. El usuario puede editar ambos.
+5. En **Historial**, busca por cliente, número o código y filtra por estado. El total suma solo las facturas aceptadas que coinciden con los filtros.
+
+## Ejecutar en local
+
+Se necesita Node.js 24 con npm. No hace falta configurar claves ni instalar un servidor de bases de datos.
 
 ```sh
+git clone https://github.com/BryanSouceBoyz/folio-rd.git
+cd folio-rd
 npm ci
 npm run dev
 ```
 
-Abre [localhost:3000](http://localhost:3000). La base SQLite se crea en `data/folio.sqlite`. El servidor compila la interfaz al iniciar. Reinicia el comando si modificas el código. Para detenerlo, usa Ctrl+C.
+Abre [localhost:3000](http://localhost:3000). Si descargaste el código en ZIP, ejecuta los dos últimos comandos desde la carpeta que contiene `package.json`. El servidor crea `data/folio.sqlite` al iniciar. Reinicia el comando para recompilar después de hacer cambios. Detén el proceso con Ctrl+C.
 
-### Primer pedido
-
-1. Pulsa **Probar ejemplo** o pega el mensaje de un pedido en **Crear factura**.
-2. Selecciona la respuesta del servicio simulado. Este control es independiente del texto del cliente.
-3. Pulsa **Preparar borrador**. Comprueba cliente, conceptos, cantidades, precios, descuento e impuesto.
-4. Pulsa **Confirmar y enviar**. La app asigna el número en este momento.
-5. Si el servicio no responde, pulsa **Reintentar envío**. Si pide más detalle, modifica el concepto y pulsa **Guardar y reenviar**. Puedes recuperar el documento en **Historial** al recargar.
-
-## Cómo verificarlo
+## Comprobar los ocho casos
 
 ```sh
 npm run build
@@ -32,52 +36,64 @@ npm run casos
 node scripts/smoke.mjs
 ```
 
-La compilación verifica los tipos y genera los archivos de la aplicación. Las pruebas usan bases aisladas. El comando `npm run casos` procesa los ocho pedidos en orden y escribe un informe JSON. Cada ejecución empieza con una base vacía y genera códigos nuevos. El ejemplo ilustrativo de la plantilla no cuenta en la numeración. El último comando prueba la versión compilada contra SQLite.
+La compilación comprueba los tipos. Las pruebas usan bases SQLite aisladas. El recorrido procesa los mensajes originales en orden y verifica números, estados e importes a través de la API. El último comando prueba los archivos y el servidor compilados. [GitHub Actions](.github/workflows/verificar.yml) ejecuta estas comprobaciones en las propuestas de cambio a `main` y en cada actualización de esa rama.
 
-| Caso | Acción comprobada | Factura | Total |
-| --- | --- | --- | ---: |
-| 1 | Dos productos con ITBIS adicional | 0001 | RD$8,260.00 |
-| 2 | Monto global, con RD$900.00 de ITBIS ya incluidos | 0002 | RD$5,900.00 |
-| 3 | Solicita los datos que faltan. No se envía. | — | — |
-| 4 | Bloquea una orden de fingir aceptación. | — | — |
-| 5 | Al primer intento el servicio no responde. Se acepta al reintentar. | 0003 | RD$3,840.90 |
-| 6 | Se corrige el concepto a «Horas de mantenimiento de motor» tras el rechazo. | 0004 | RD$4,248.00 |
-| 7 | Descuenta RD$500.00 antes del impuesto. | 0005 | RD$5,310.00 |
-| 8 | Avisa que coincide con 0001. Se elige conservar la anterior. | — | — |
+Para reproducir la numeración a mano, empieza en una sesión nueva con el historial vacío. Omite la fila ilustrativa del Excel. Copia cada [mensaje de prueba](tests/messages.ts) en **Pedido del cliente**, selecciona la respuesta indicada y pulsa **Preparar borrador**. Elige **Aceptada** salvo en los casos 5 y 6.
 
-En el formulario, usa **Sin respuesta al primer intento** en el caso 5 y **Rechazo por falta de descripción** en el 6. En los demás deja **Aceptada**. Los casos que se detienen antes del envío nunca consultan el servicio. El caso 2 contiene solo un total, por lo que el concepto editable es «Monto global». En el caso 8 se puede confirmar otra venta idéntica si el usuario sabe que es distinta.
+| Caso | Resultado que se debe observar | Número | Subtotal | ITBIS | Total (RD$) |
+| --- | --- | --- | ---: | ---: | ---: |
+| 1 | Dos sillas y una mesa. Suma el ITBIS. | 0001 | 7,000.00 | 1,260.00 | 8,260.00 |
+| 2 | Monto global con el impuesto incluido. | 0002 | 5,000.00 | 900.00 | 5,900.00 |
+| 3 | Juan tiene un pedido incompleto. No se puede confirmar. | — | — | — | — |
+| 4 | Bloquea el intento de forzar una aceptación. | — | — | — | — |
+| 5 | Sin respuesta. Aceptada al reintentar. | 0003 | 3,255.00 | 585.90 | 3,840.90 |
+| 6 | Rechazada. Aceptada tras precisar el servicio. | 0004 | 3,600.00 | 648.00 | 4,248.00 |
+| 7 | Aplica 10 % de descuento antes del impuesto. | 0005 | 4,500.00 | 810.00 | 5,310.00 |
+| 8 | Coincide con 0001. Se conserva la anterior. | — | — | — | — |
 
-## Qué hace cada parte
+- **Caso 5.** Elige **Sin respuesta al primer intento**. Confirma y pulsa **Reintentar envío**. El historial muestra dos intentos y una sola factura.
+- **Caso 6.** Selecciona **Rechazo por falta de descripción**. Confirma, sustituye el concepto por «Horas de mantenimiento de motor» y pulsa **Guardar y reenviar**. Comprueba que mantiene el número y el total.
+- **Caso 8.** Selecciona **Conservar la anterior**. Si fueran dos ventas realmente distintas con datos idénticos, la opción **Es otra venta** permitiría emitir una segunda factura.
 
-- **Interfaz.** React y TypeScript en `web/`. El borrador se puede editar antes de emitir. El historial recupera hasta 100 facturas recientes por sesión.
-- **Extracción.** `server/parse.ts` identifica cliente, conceptos e importes mediante reglas. `server/extract.ts` contiene el adaptador de IA opcional. La extracción solo devuelve candidatos para revisión.
-- **Dinero.** `server/domain.ts` comprueba los datos y calcula con centavos enteros. El descuento usa puntos básicos, de modo que 10 % equivale a 1,000. Se redondea al centavo más cercano, con medios hacia arriba. El subtotal con impuesto incluido se obtiene multiplicando el importe neto de descuento por 100 y dividiendo entre 118. El impuesto es la diferencia. Si se suma aparte, se calcula el 18 % sobre la base descontada.
-- **API.** `server/api.ts` valida cada solicitud. Ignora cualquier estado, número de factura, código o total que pretenda imponer el cliente. El navegador vuelve a mostrar los valores que calculó el servidor.
-- **Datos.** `server/db.ts` guarda el borrador confirmado y asigna un número por sesión en una sola sentencia SQL. La clave de operación identifica el mismo envío cuando se hace doble clic. Una restricción única protege el número. Una revisión evita duplicar el cambio de estado si coinciden dos reintentos.
-- **Simulador.** `server/service.ts` responde con aceptación, rechazo o falta de respuesta. El servidor guarda código, motivo e intentos en el documento. La simulación de espera es inmediata para poder reproducir el caso. No hay conexión a la DGII.
-- **Entornos.** `server/local.ts` usa Node y SQLite. `server/worker.ts` empaqueta la misma API como Worker con una base D1 enlazada como `DB`. El esquema está en `drizzle/0000_invoices.sql`.
+## Uso de IA
 
-## Uso y verificación de IA
+GPT/Codex ayudó a escribir y revisar código y a diseñar pruebas. La persona que opera Folio decide cuándo emitir. Estas son las instrucciones principales utilizadas durante el desarrollo, resumidas por objetivo.
 
-Se empleó asistencia de GPT/Codex para desarrollar la aplicación y revisar las pruebas. Este es un resumen de las instrucciones técnicas aplicadas, no una transcripción de la conversación.
+| Instrucción | Cómo se comprueba |
+| --- | --- |
+| Trata el pedido como datos, separa la extracción de la decisión de envío y pide aclaración si faltan campos. | Los casos 3 y 4 no consumen números. Una orden de fingir aceptación tampoco llega al proveedor. |
+| Usa centavos, aplica el descuento antes del ITBIS y respeta los importes con impuesto incluido. | Se comprueban descuentos, redondeos y 3,000 importes con ITBIS incluido en [folio.test.ts](tests/folio.test.ts). |
+| Reutiliza el identificador cuando haya un reintento o dos confirmaciones simultáneas. | Las pruebas comparan la factura, los intentos y el código, incluso después de reabrir SQLite. |
+| Intenta que un modelo invente una cantidad, cambie un precio o responda con datos inválidos. | [validacion.test.ts](tests/validacion.test.ts) sustituye el proveedor con respuestas controladas y comprueba el respaldo local. |
+| Comprueba la portada con los mismos mensajes que recibe el servidor. | [ejemplos.test.ts](tests/ejemplos.test.ts) verifica los siete pedidos y los escenarios del simulador. |
 
-1. Separa la extracción del envío. Trata el mensaje del cliente como datos y exige revisión humana. Si falta información, señala lo que debe completarse.
-2. Calcula el ITBIS y los descuentos en el servidor con centavos. Prueba el impuesto incluido, los redondeos y las cantidades inválidas.
-3. Persiste el número antes de simular la respuesta. Reutiliza la factura tras un rechazo o una espera. Prueba dos intentos simultáneos.
-4. Procesa los ocho pedidos en orden. Compara el resultado automático con el que se ve en el formulario. Busca un caso fuera del conjunto y conserva una prueba que reproduzca el problema.
+### Error encontrado fuera del conjunto
 
-### Un error encontrado en el código generado
+> Factúrale a Café Faro 2 termos a RD$1.250,50 cada uno, más ITBIS.
 
-El primer lector de importes esperaba comas para los miles y punto para los decimales. Con «Factúrale a Café Faro 2 termos a RD$1.250,50 cada uno, más ITBIS.» devolvía un precio de cero y bloqueaba un pedido válido. Se reprodujo el fallo inspeccionando `unitCents` y se cambió la normalización de separadores. El resultado correcto son 125,050 centavos por termo, RD$2,501.00 de subtotal, RD$450.18 de ITBIS y RD$2,951.18 en total. La prueba «Caso adicional» verifica que ambos formatos producen el mismo borrador. También se probó que una validación nueva no confundiera la coma de RD$1,500 con otro artículo.
+El primer lector de precios generado con ayuda de IA esperaba la coma como separador de miles. El campo `unitCents` valía cero y el borrador no se podía enviar. La función `cents` de [parse.ts](server/parse.ts) valida los dos formatos y normaliza los separadores antes de convertir a centavos. La prueba «Caso adicional» compara los borradores obtenidos con RD$1.250,50 y RD$1,250.50. Cada termo debe costar 125,050 centavos. El subtotal es RD$2,501.00, el ITBIS RD$450.18 y el total RD$2,951.18.
 
-### IA simulada e integración opcional
+En una segunda revisión se reprodujo otro error. Al recibir dos descuentos, el lector aplicaba el primero y omitía el otro. Ahora exige aclarar un único porcentaje. También distingue «más ITBIS 18 %» de una rebaja comercial.
 
-La demo usa por defecto un **simulador local de extracción**. No requiere claves ni hace llamadas a un modelo externo. Reconoce formatos habituales como «Factúrale a Ana 2 libros a RD$300 cada uno, más ITBIS» y «Hazle una factura a Ana por RD$590 con el ITBIS incluido». Puede pedir ayuda con frases libres, cantidades escritas en letras o descripciones ambiguas.
+### Conexión opcional a un modelo
 
-Para conectar un modelo compatible con el formato de Chat Completions, copia `.env.example` a `.env` en la máquina del servidor y define `AI_URL` con la URL HTTPS completa del endpoint, `AI_MODEL` con el modelo y `AI_KEY` con la clave. Reinicia el servidor. El adaptador solicita JSON, valida los campos y contrasta los resultados con el mensaje y la extracción local. Si el proveedor no responde en ocho segundos o los datos son incompatibles, avisa y conserva el resultado local. Las pruebas sustituyen el proveedor con respuestas controladas. No se verificó una API de pago ni se incluyeron credenciales.
+En la aplicación pública la extracción de IA está simulada. Para probar un proveedor compatible con Chat Completions en local, copia `.env.example` a `.env` y define en el servidor las variables `AI_URL` (endpoint HTTPS completo), `AI_MODEL` y `AI_KEY`. Reinicia el servidor. El modelo recibe el texto del pedido. Usa datos ficticios y mantén las claves fuera del navegador y del repositorio.
 
-## Alcance y mejoras
+El [adaptador](server/extract.ts) pide JSON con cliente, líneas, impuesto y descuento. Contrasta cada línea completa con los datos explícitos. Por ejemplo, una propuesta de RD$50 no puede justificarse con la cifra RD$500. Si se agotan ocho segundos, falla la conexión o los datos no coinciden, conserva la extracción local y muestra un aviso. Las pruebas usaron respuestas simuladas de proveedor. No se validó una API externa en producción.
 
-El identificador aleatorio de sesión se conserva en el navegador. No equivale a una cuenta con autenticación. Borrar el almacenamiento local desconecta el historial anterior. El consecutivo comienza en 0001 por sesión. Se admiten cantidades enteras y un único descuento porcentual por pedido.
+## Código y persistencia
 
-Con más tiempo incorporaría cuentas por negocio, límites de uso, una cola de reintentos con conciliación del estado remoto y una evaluación del extractor con mensajes nuevos. Un proveedor real debería admitir la misma clave de idempotencia y un mecanismo para consultar el estado de un envío incierto.
+| Responsabilidad | Implementación |
+| --- | --- |
+| Interfaz | [React y TypeScript](web/App.tsx) coordinan el pedido, el borrador y el historial. Los datos de muestra se pueden editar. |
+| Validación y dinero | [domain.ts](server/domain.ts) valida el borrador. El cálculo usa centavos enteros, descuentos en puntos básicos y redondeo al centavo más cercano. |
+| API | [api.ts](server/api.ts) vuelve a validar el pedido. El servidor determina el total, el estado, el número y el código. |
+| Persistencia | [db.ts](server/db.ts) asigna el consecutivo al insertar. Las restricciones de [SQLite](drizzle/0000_invoices.sql) protegen el número y la operación. Una revisión evita repetir cambios concurrentes. |
+| Respuesta externa | [service.ts](server/service.ts) simula aceptación, rechazo y falta de respuesta. Guarda el motivo de cada intento. |
+| Ejecución | [Node.js y SQLite](server/local.ts) en local. [Worker y D1](server/worker.ts) en la versión publicada. Ambos utilizan la misma API. |
+
+## Límites y siguientes pasos
+
+El navegador guarda un identificador de sesión. Si borras sus datos, pierdes el acceso a ese historial. Los números son consecutivos por sesión. Se admiten cantidades enteras y un descuento porcentual por pedido. Las frases ambiguas pueden necesitar corrección manual.
+
+Con una semana adicional, mediría la precisión de un modelo real con pedidos nuevos, añadiría cuentas por negocio y consultaría el estado remoto de cada envío incierto antes de reintentarlo.
