@@ -1,220 +1,243 @@
 import { useState } from "react";
 import {
-  Check,
   CheckCheck,
   ChevronDown,
+  CircleCheck,
+  FilePenLine,
   History,
+  ListChecks,
   MessageCircle,
-  MousePointerClick,
+  MessageSquareText,
   Plus,
   ReceiptText,
   ShieldCheck,
-  Sparkles,
-  WandSparkles,
+  SlidersHorizontal,
 } from "lucide-react";
+import { calculate, money } from "../server/domain.ts";
+import { extractLocal } from "../server/parse.ts";
+import { examples } from "./examples.ts";
+import "./home.css";
 
 export function Brand() {
   return (
     <a className="brand" href="#inicio" aria-label="Folio, inicio">
-      <img width="39" height="39" alt="" src="/marca.svg" />
+      <img width="37" height="37" alt="" src="/marca.svg" />
       Folio
     </a>
   );
 }
-const examples = [
+
+const features = [
   {
-    name: "Muebles Sol",
-    text: "Factúrale a Muebles Sol 2 sillas a RD$1,500 cada una y 1 mesa a RD$4,000, más ITBIS.",
-    lines: [
-      ["2 × Sillas", "3,000.00"],
-      ["1 × Mesa", "4,000.00"],
-    ],
-    sub: "7,000.00",
-    tax: "1,260.00",
-    total: "8,260.00",
+    Icon: MessageSquareText,
+    title: "Pega el pedido",
+    text: "Folio identifica al cliente, las cantidades y los precios en su mensaje.",
   },
   {
-    name: "Ferretería Luna",
-    text: "Hazle una factura a Ferretería Luna por RD$5,900 con el ITBIS incluido.",
-    lines: [["1 × Monto global", "5,900.00"]],
-    sub: "5,000.00",
-    tax: "900.00",
-    total: "5,900.00",
+    Icon: SlidersHorizontal,
+    title: "Revisa cada importe",
+    text: "Ajusta precios y descuentos. Elige si el ITBIS se suma o ya está incluido.",
   },
   {
-    name: "Librería Nube",
-    text: "Cóbrale a Librería Nube 4 cajas de papel a RD$1,250 cada una, con 10 % de descuento, más ITBIS.",
-    lines: [
-      ["4 × Cajas de papel", "5,000.00"],
-      ["Descuento (10 %)", "−500.00"],
-    ],
-    sub: "4,500.00",
-    tax: "810.00",
-    total: "5,310.00",
+    Icon: History,
+    title: "Sigue cada envío",
+    text: "Corrige rechazos o reintenta sin duplicar la factura original.",
   },
 ];
+const questions = [
+  [
+    "¿Qué debe incluir el mensaje?",
+    "Indica para quién es la factura, qué compró, las cantidades y el precio en RD$. Especifica si el ITBIS se suma o viene incluido. Si falta información, puedes completarla en el borrador.",
+  ],
+  [
+    "¿Cómo reconoce los pedidos?",
+    "Esta versión simula la extracción con reglas locales. Puedes revisar cada dato antes de confirmar. El proyecto incluye una conexión opcional a un modelo de IA, desactivada en esta demostración.",
+  ],
+  [
+    "¿Las facturas tienen validez fiscal?",
+    "Los envíos se hacen a un servicio simulado. El número y la confirmación son de prueba y no tienen validez ante la DGII. Usa únicamente datos ficticios.",
+  ],
+  [
+    "¿Dónde se guardan mis facturas?",
+    "Se guardan en una base de datos. Abre el historial desde el mismo navegador para ver las 100 más recientes. Si borras sus datos o cierras una sesión privada, perderás el acceso a ese historial.",
+  ],
+];
+
+function Sample({ index }: { index: number }) {
+  const sample = examples[index];
+  const draft = extractLocal(sample.text).draft!;
+  const amounts = calculate(draft);
+  return (
+    <>
+      <div className="chat">
+        <div className="chatMeta">
+          <MessageCircle size={16} />
+          Pedido recibido
+          <CheckCheck size={19} />
+        </div>
+        {sample.text}
+      </div>
+      <div className="ticket">
+        <div className="ticketTop">
+          <span className="ticketIcon">
+            <ReceiptText size={22} />
+          </span>
+          <div>
+            <small>Factura de ejemplo</small>
+            <strong>{draft.customer}</strong>
+          </div>
+          <span className="badge ok">
+            <CircleCheck size={15} />
+            Aceptada
+          </span>
+        </div>
+        <div className="ticketLines">
+          {draft.lines.map((item, i) => (
+            <div className="pair" key={i}>
+              <span>
+                <b>{item.quantity} ×</b> {item.description}
+              </span>
+              <strong>{money(item.quantity * item.unitCents)}</strong>
+            </div>
+          ))}
+          {amounts.discount > 0 && (
+            <div className="pair">
+              <span>Descuento ({draft.discountBp / 100} %)</span>
+              <strong>−{money(amounts.discount)}</strong>
+            </div>
+          )}
+        </div>
+        <div className="taxBlock">
+          <div className="pair">
+            <span>Subtotal</span>
+            <strong>{money(amounts.subtotal)}</strong>
+          </div>
+          <div className="pair">
+            <span>ITBIS (18 %){draft.tax === "included" ? " incluido" : ""}</span>
+            <strong>{money(amounts.itbis)}</strong>
+          </div>
+        </div>
+        <div className="pair ticketTotal">
+          <b>Total</b>
+          <strong>{money(amounts.total)}</strong>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function Home({ start }: { start: (order?: string) => void }) {
   const [index, select] = useState(0);
-  const ex = examples[index];
   return (
-    <div className="home">
-      <div className="toplight">
-        <header className="shell topbar">
-          <Brand />
-          <nav>
-            <a href="#como">Cómo funciona</a>
-            <a href="#dudas">Preguntas frecuentes</a>
-          </nav>
-          <button className="outline" onClick={() => start()}>
-            Abrir Folio
-          </button>
-        </header>
-        <section className="shell hero">
-          <div className="pitch">
-            <span className="eyebrow">
-              <Sparkles size={16} fill="currentColor" /> Facturación en pesos dominicanos
-            </span>
-            <h1>
-              De mensaje
-              <br />
-              <em>a factura.</em>
-            </h1>
-            <p>
-              Pega el pedido tal como te llegó. Folio organiza los productos, calcula el ITBIS y te
-              deja revisar cada detalle antes de enviar.
-            </p>
-            <div className="ctas">
-              <button className="primary large" onClick={() => start()}>
-                <Plus size={21} />
-                Crear factura
-              </button>
-              <button className="ghost large" onClick={() => start(ex.text)}>
-                <WandSparkles size={19} />
-                Probar ejemplo
-              </button>
-            </div>
-            <div className="safety">
-              <ShieldCheck size={16} />
-              Demo sin registro. Envíos simulados.
-            </div>
+    <div className="home" id="inicio">
+      <header className="shell topbar">
+        <Brand />
+        <nav aria-label="Secciones">
+          <a href="#como">Cómo funciona</a>
+          <a href="#dudas">Preguntas frecuentes</a>
+        </nav>
+        <button className="openApp" onClick={() => start()}>
+          Abrir Folio
+        </button>
+      </header>
+      <section className="hero shell">
+        <div className="pitch">
+          <div className="country">
+            <svg width="23" height="16" viewBox="0 0 23 16" aria-hidden="true">
+              <rect width="23" height="16" rx="2" fill="#fff" />
+              <path d="M2 0H10V6.6H0V2Q0 0 2 0M13 9.4H23V14Q23 16 21 16H13Z" fill="#224779" />
+              <path d="M13 0H21Q23 0 23 2V6.6H13ZM0 9.4H10V16H2Q0 16 0 14Z" fill="#cf344c" />
+              <circle cx="11.5" cy="8" r="1.1" fill="#51855f" />
+            </svg>{" "}
+            Facturación en pesos dominicanos
           </div>
-          <div className="display">
-            <div className="halo" aria-hidden="true"></div>
-            <div className="paper" key={index}>
-              <div className="paperhead">
-                <span className="mini">
-                  <ReceiptText size={22} />
-                </span>
-                <strong>Factura</strong>
-                <span className="badge ok">
-                  <Check size={16} />
-                  Aceptada
-                </span>
-              </div>
-              <h3>{ex.name}</h3>
-              <div className="samples">
-                {ex.lines.map(([a, b]) => (
-                  <div className="pair" key={a}>
-                    <span>{a}</span>
-                    <b>RD${b}</b>
-                  </div>
-                ))}
-              </div>
-              <div className="paperbill">
-                <div className="pair">
-                  <span>Subtotal</span>
-                  <b>RD${ex.sub}</b>
-                </div>
-                <div className="pair">
-                  <span>ITBIS (18 %)</span>
-                  <b>RD${ex.tax}</b>
-                </div>
-              </div>
-              <div className="paperlast">
-                <strong>Total</strong>
-                <strong>RD${ex.total}</strong>
-              </div>
-            </div>
-            <div className="bubble">
-              <div className="bubblelabel">
-                <MessageCircle size={16} /> Pedido recibido <CheckCheck size={19} />
-              </div>
-              {ex.text}
-            </div>
-            <div className="sparkle" aria-hidden="true">
-              <Sparkles size={32} strokeWidth={1.7} fill="currentColor" />
-            </div>
-            <div className="tabs" aria-label="Ejemplos de factura">
-              {["Productos", "ITBIS incluido", "Descuento"].map((name, i) => (
-                <button key={name} aria-pressed={i === index} onClick={() => select(i)}>
-                  {name}
-                </button>
+          <h1>
+            Del mensaje
+            <br />
+            <em>a la factura.</em>
+          </h1>
+          <p>
+            Pega un pedido y revisa la factura antes de enviarla. Folio organiza los productos y
+            calcula el ITBIS por ti.
+          </p>
+          <div className="ctas">
+            <button className="primary large" onClick={() => start()}>
+              <Plus size={20} />
+              Crear factura
+            </button>
+            <button className="outline large" onClick={() => start(examples[index].text)}>
+              <FilePenLine size={18} />
+              Probar ejemplo
+            </button>
+          </div>
+          <div className="safety">
+            <ShieldCheck size={16} />
+            Sin registro · Envíos simulados
+          </div>
+        </div>
+        <div className="showcase" aria-label="Ejemplo de un pedido y su factura">
+          <div className="stage">
+            <svg
+              className="waves"
+              viewBox="0 0 680 520"
+              fill="none"
+              aria-hidden="true"
+              preserveAspectRatio="none"
+            >
+              {Array.from({ length: 39 }, (_, i) => (
+                <path
+                  key={i}
+                  d={`M-10 ${338 + i * 4} C 180 ${410 + i * 7} ${245 + i * 5} ${-225 + i * 12} 710 ${175 + i * 8}`}
+                  stroke="currentColor"
+                  strokeWidth=".92"
+                />
               ))}
+            </svg>
+            <div className="sample" aria-live="polite" aria-atomic="true" key={index}>
+              <Sample index={index} />
             </div>
           </div>
-        </section>
-      </div>
-      <section id="como" className="benefits shell">
-        {[
-          {
-            Icon: MessageCircle,
-            title: "Escribe como siempre",
-            text: "Copia el mensaje del cliente sin tener que llenar un formulario desde cero.",
-          },
-          {
-            Icon: MousePointerClick,
-            title: "Revisa los cálculos",
-            text: "Ajusta cantidades y descuentos. Elige si el ITBIS se suma o ya está incluido.",
-          },
-          {
-            Icon: History,
-            title: "Sigue cada envío",
-            text: "Consulta el historial, corrige un rechazo o reintenta sin duplicar la factura.",
-          },
-        ].map(({ Icon, title, text }) => (
+          <div className="tabs" role="group" aria-label="Ejemplos de factura">
+            {examples.slice(0, 3).map(({ title }, i) => (
+              <button key={title} aria-pressed={i === index} onClick={() => select(i)}>
+                {title}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+      <section id="como" aria-label="Cómo funciona" className="benefits shell">
+        {features.map(({ Icon, title, text }) => (
           <article key={title}>
-            <span className="symbol">
-              <Icon strokeWidth={1.8} size={24} />
-            </span>
+            <Icon strokeWidth={1.8} size={26} />
             <h2>{title}</h2>
             <p>{text}</p>
           </article>
         ))}
       </section>
       <section id="dudas" className="shell faq">
-        <h2>Preguntas frecuentes</h2>
         <div>
-          {[
-            [
-              "¿Folio envía facturas a la DGII?",
-              "No. Esta demostración utiliza un servicio simulado. El número interno y la confirmación no tienen validez fiscal. Usa solo datos ficticios.",
-            ],
-            [
-              "¿Qué pasa si falta información?",
-              "Folio señala lo que falta en el pedido. Puedes completar el borrador o corregir el mensaje. Solo se asigna un número al confirmar.",
-            ],
-            [
-              "¿Dónde consulto mis facturas?",
-              "Abre Folio y elige Historial en este mismo navegador. La demo guarda cada factura en una base de datos y la vincula a tu sesión local. Si borras los datos del navegador, perderás el acceso a ese historial.",
-            ],
-            [
-              "¿Se usa inteligencia artificial?",
-              "La demo funciona con una simulación local que reconoce formatos de pedido habituales. El proyecto incluye una integración opcional con un modelo de IA. El servidor verifica los datos y calcula los importes.",
-            ],
-          ].map(([title, text]) => (
-            <details key={title}>
+          <h2>Preguntas frecuentes</h2>
+          <button className="link" onClick={() => start(examples[index].text)}>
+            <ListChecks size={19} />
+            Probar con un pedido
+          </button>
+        </div>
+        <div>
+          {questions.map(([q, a]) => (
+            <details key={q}>
               <summary>
-                {title}
+                {q}
                 <ChevronDown size={20} />
               </summary>
-              <p>{text}</p>
+              <p>{a}</p>
             </details>
           ))}
         </div>
       </section>
       <footer className="shell">
         <Brand />
-        <span>Demostración · Sin validez fiscal</span>
+        <span>Entorno de prueba · Sin validez fiscal</span>
       </footer>
     </div>
   );
