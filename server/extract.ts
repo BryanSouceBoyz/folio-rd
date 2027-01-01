@@ -1,4 +1,4 @@
-import { checkDraft, fingerprint, plain, type Extraction } from "./domain.ts";
+import { checkDraft, fingerprint, type Extraction } from "./domain.ts";
 import { extractLocal, suspicious } from "./parse.ts";
 
 export type AIConfig = { AI_KEY?: string; AI_URL?: string; AI_MODEL?: string };
@@ -19,6 +19,7 @@ export async function extract(text: string, env: AIConfig): Promise<Extraction> 
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer " + env.AI_KEY },
       signal: AbortSignal.timeout(8000),
+      redirect: "error",
       body: JSON.stringify({
         model: env.AI_MODEL,
         response_format: { type: "json_object" },
@@ -36,21 +37,11 @@ export async function extract(text: string, env: AIConfig): Promise<Extraction> 
     const parsed = checkDraft(raw);
     if (suspicious(parsed.customer) || parsed.lines.some((l) => suspicious(l.description)))
       throw Error();
-    if (!plain(text).includes(plain(parsed.customer)) || !/\d/.test(text)) throw Error();
-    // No se confía en importes ni conceptos que contradigan un pedido reconocido.
-    if (local.draft.lines.length && fingerprint(parsed) !== fingerprint(local.draft)) throw Error();
-    if (!local.draft.lines.length) {
-      if (
-        parsed.lines.some(
-          (l) =>
-            !plain(text).includes(plain(l.description)) ||
-            !text.replace(/[.,]/g, "").includes(String(l.unitCents).replace(/00$/, "")),
-        )
-      )
-        throw Error();
-      if (parsed.discountBp !== local.draft.discountBp || parsed.tax !== local.draft.tax)
-        throw Error();
-    }
+    // Un precio parcial (50 dentro de 500) o una cantidad inventada nunca bastan.
+    // Se exige coincidencia de todas las líneas, cliente, impuesto y descuento.
+    const evidence = local.draft.lines.length ? local : extractLocal(text, true);
+    if (!evidence.draft || fingerprint(parsed) !== fingerprint(checkDraft(evidence.draft)))
+      throw Error("La propuesta no coincide con el pedido");
     return {
       draft: parsed,
       source: "ia",

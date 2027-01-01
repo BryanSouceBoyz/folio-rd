@@ -16,8 +16,33 @@ export function suspicious(s: string) {
   );
 }
 
-export function extractLocal(message: string): Extraction {
-  const text = message.normalize("NFC").trim().replace(/\s+/g, " ");
+// Separar el porcentaje fiscal del descuento antes de buscar la rebaja comercial.
+function terms(input: string) {
+  const text = plain(input)
+    .replace(/\bitbis\s*(?:del?\s*)?\(?\s*18\s*%\s*\)?/g, "itbis ")
+    .replace(/\s+/g, " ");
+  const included = /itbis (?:ya )?incluid[oa]|incluye (?:el )?itbis|con impuestos incluidos/.test(
+    text,
+  );
+  const extra = /(?:mas|\+|agrega(?:le)?|antes de(?:l)?) (?:el )?itbis/.test(text);
+  const unsupported = /itbis\s*(?:del?\s*)?\(?\s*[\d.,]+\s*%|sin (?:el )?itbis/.test(text);
+  const tax = unsupported || included === extra ? "unknown" : included ? "included" : "extra";
+  if (!/descuento|rebaja|%/.test(text)) return { tax, discountBp: 0 } as const;
+  const count = text.match(/%/g)?.length;
+  const labels = text.match(/\b(?:descuento|rebaja)\b/g)?.length;
+  const before = /(?:^|\s)(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:de\s+)?(?:descuento|rebaja)\b/;
+  const after = /\b(?:descuento|rebaja)\s+(?:del?\s+)?(\d{1,2}(?:[.,]\d{1,2})?)\s*%/;
+  const pct = text.match(before) ?? text.match(after);
+  const discountBp = count === 1 && labels === 1 && pct ? cents(pct[1]) : -1;
+  return { tax, discountBp } as const;
+}
+
+export function extractLocal(message: string, verifyModel = false): Extraction {
+  const text = message
+    .normalize("NFC")
+    .trim()
+    .replace(/\r?\n\s*(?=\d+\s)/g, "; ")
+    .replace(/\s+/g, " ");
   if (suspicious(text))
     return {
       source: "bloqueado",
@@ -27,23 +52,26 @@ export function extractLocal(message: string): Extraction {
       ],
     };
   const notes: string[] = [];
-  const p = plain(text);
-  const hasIncluded =
-    /itbis (?:ya )?incluid[oa]|incluye (?:el )?itbis|con impuestos incluidos/.test(p);
-  const hasExtra = /(?:mas|\+|agrega(?:le)?|antes de(?:l)?) (?:el )?itbis/.test(p);
-  const tax = hasIncluded === hasExtra ? "unknown" : hasIncluded ? "included" : "extra";
+  const { tax, discountBp } = terms(text);
   const match = text.match(
     /(?:^|\s)(?:a|para)\s+(.+?)(?=\s+(?:por\b|[-+]?\d|RD\$|lo de\b)|[,;:]|[.!?]?$)/i,
   );
   const customer = match?.[1]?.trim() ?? "";
   const cut = match ? (match.index ?? 0) + match[0].length : 0;
-  const detail = text
+  const input = text
     .slice(cut)
     .replace(/^[\s,:;]+(?=por\b|\d)/i, "")
     .trim()
     .replace(/^por\s+/i, "");
-  const pct = text.match(/(?:^|\s)(\d+(?:[.,]\d{1,2})?)\s*%\s*(?:de\s+)?(?:descuento|rebaja)/i);
-  const discountBp = pct ? cents(pct[1].replace(",", ".")) : 0;
+  // Solo al contrastar un modelo se admite que falte «a» entre concepto y precio.
+  // El mismo lector reconstruye cada línea para comparar también cantidades y centavos.
+  const detail = verifyModel
+    ? input.replace(
+        /(\d{1,5}\s+[^,;\n$]+?)\s+(?=(?:RD\s*)?\$)/gi,
+        (part: string, prefix: string) =>
+          /\s(?:a|por|x|de)$/i.test(prefix) ? part : prefix + " a ",
+      )
+    : input;
   const lines: Line[] = [];
   const prices = detail.match(/(?:RD\s*)?\$\s*[\d.,]*\d/gi) ?? [];
   const lineRx =
@@ -78,9 +106,10 @@ export function extractLocal(message: string): Extraction {
     if (prices.length !== lines.length) lines.length = 0;
   }
   if (tax === "unknown") notes.push("Aclara si hay que sumar el ITBIS o si ya está incluido.");
-  if (/descuento|rebaja|%/.test(p) && !pct) {
-    notes.push("El descuento no está claro. Escribe el porcentaje y verifica el importe.");
-    return { source: "local", draft: { customer, lines, tax, discountBp: -1 }, notices: notes };
+  if (discountBp < 0) {
+    notes.push(
+      "Indica un solo descuento en porcentaje. Si hay varias rebajas, verifica el descuento total.",
+    );
   }
   return { source: "local", draft: { customer, lines, tax, discountBp }, notices: notes };
 }
