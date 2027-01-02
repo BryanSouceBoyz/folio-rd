@@ -3,6 +3,8 @@
   background: #fff;
 }
 .home .topbar {
+  position: relative;
+  z-index: 2;
   height: 88px;
 }
 .home nav {
@@ -97,6 +99,7 @@ summary:hover {
 }
 .stage:before {
   content: "";
+  pointer-events: none;
   position: absolute;
   inset: -19% -29% -12% -13%;
   background: radial-gradient(
@@ -109,6 +112,7 @@ summary:hover {
   z-index: -2;
 }
 .waves {
+  pointer-events: none;
   width: 151%;
   height: 122%;
   position: absolute;
